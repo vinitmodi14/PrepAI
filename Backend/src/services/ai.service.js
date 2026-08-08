@@ -9,17 +9,17 @@ const ai = new GoogleGenAI({
 
 
 const interviewReportSchema = z.object({
-    matchScore: z.number().describe("A score between 0 and 100 indicating how well the candidate's profile matches the job describe"),
+    matchScore: z.number().describe("A score between 0 and 100 indicating how well the candidate's profile matches the job description"),
     technicalQuestions: z.array(z.object({
-        question: z.string().describe("The technical question can be asked in the interview"),
-        intention: z.string().describe("The intention of interviewer behind asking this question"),
-        answer: z.string().describe("How to answer this question, what points to cover, what approach to take etc.")
-    })).describe("Technical questions that can be asked in the interview along with their intention and how to answer them"),
+        question: z.string().describe("A specific, in-depth technical interview question relevant to the job role"),
+        intention: z.string().describe("What the interviewer is trying to assess by asking this question"),
+        answer: z.string().describe("A comprehensive answer guide: key points to cover, recommended approach, example talking points, and common pitfalls to avoid. Should be 3-5 sentences minimum.")
+    })).min(10).describe("Exactly 10 technical questions covering core skills, system design, problem-solving, and domain knowledge relevant to the job"),
     behavioralQuestions: z.array(z.object({
-        question: z.string().describe("The technical question can be asked in the interview"),
-        intention: z.string().describe("The intention of interviewer behind asking this question"),
-        answer: z.string().describe("How to answer this question, what points to cover, what approach to take etc.")
-    })).describe("Behavioral questions that can be asked in the interview along with their intention and how to answer them"),
+        question: z.string().describe("A behavioral or situational interview question using STAR format prompts"),
+        intention: z.string().describe("What the interviewer is trying to assess by asking this question"),
+        answer: z.string().describe("A comprehensive answer guide: recommended STAR structure, key themes to highlight, example scenarios to reference, and how to demonstrate relevant competencies. Should be 3-5 sentences minimum.")
+    })).min(10).describe("Exactly 10 behavioral questions covering leadership, teamwork, conflict resolution, adaptability, and communication"),
     skillGaps: z.array(z.object({
         skill: z.string().describe("The skill which the candidate is lacking"),
         severity: z.enum([ "low", "medium", "high" ]).describe("The severity of this skill gap, i.e. how important is this skill for the job and how much it can impact the candidate's chances")
@@ -35,10 +35,21 @@ const interviewReportSchema = z.object({
 async function generateInterviewReport({ resume, selfDescription, jobDescription }) {
 
 
-    const prompt = `Generate an interview report for a candidate with the following details:
-                        Resume: ${resume}
-                        Self Description: ${selfDescription}
-                        Job Description: ${jobDescription}
+    const prompt = `You are an expert interview coach and hiring consultant. Generate a comprehensive, detailed interview preparation report for a candidate.
+
+Candidate Details:
+- Resume: ${resume}
+- Self Description: ${selfDescription}
+
+Target Job Description: ${jobDescription}
+
+IMPORTANT INSTRUCTIONS:
+1. Generate EXACTLY 10 technical questions that are highly specific to the job description and the candidate's experience level. Cover a diverse range: core concepts, system design, coding problems, debugging scenarios, and domain-specific knowledge. Each question should be something a real interviewer at this company would ask.
+2. Generate EXACTLY 10 behavioral questions covering: leadership, teamwork, conflict resolution, handling failure, time management, communication, adaptability, decision-making, initiative, and growth mindset.
+3. For EVERY question, provide a detailed answer guide (3-5 sentences minimum) that tells the candidate exactly what points to cover, what approach to take, example talking points, and common mistakes to avoid.
+4. Identify all skill gaps honestly with accurate severity ratings.
+5. Create a realistic day-wise preparation plan (7-14 days) with actionable tasks.
+6. Calculate the match score accurately based on how well the candidate's profile aligns with the job requirements.
 `
 
     const response = await ai.models.generateContent({

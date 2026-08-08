@@ -6,15 +6,22 @@
     padding-block: 0.75rem;
     border-radius: 1rem;
     cursor: pointer;
+    font-family: inherit;
 
     transition: all 0.3s ease-in-out;
 
     &.primary-button{
-        background-color: #e1034d;
+        background: linear-gradient(135deg, #5B4FE6, #6C63FF);
         color: white;
+        font-weight: 600;
+
+        &:hover {
+            box-shadow: 0 4px 15px rgba(91, 79, 230, 0.35);
+            transform: translateY(-1px);
+        }
     }
 
     &:active{
-        transform: scale(0.9);
+        transform: scale(0.95);
     }
 }
