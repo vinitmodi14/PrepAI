@@ -3,6 +3,23 @@ const bcrypt = require("bcryptjs")
 const jwt = require("jsonwebtoken")
 const tokenBlacklistModel = require("../models/blacklist.model")
 
+function getCookieOptions(req) {
+    const forwardedProto = req.headers["x-forwarded-proto"]
+    const isHttps = Boolean(
+        req.secure ||
+        (typeof forwardedProto === "string" && forwardedProto.split(",")[0].trim() === "https") ||
+        process.env.NODE_ENV === "production" ||
+        process.env.RENDER === "true"
+    )
+
+    return {
+        httpOnly: true,
+        sameSite: isHttps ? "none" : "lax",
+        secure: isHttps,
+        path: "/"
+    }
+}
+
 /**
  * @name registerUserController
  * @description register a new user, expects username, email and password in the request body
@@ -35,8 +52,7 @@ async function registerUserController(req, res) {
         )
 
         res.cookie("token", token, {
-            httpOnly: true,
-            sameSite: "lax",
+            ...getCookieOptions(req),
             maxAge: 24 * 60 * 60 * 1000
         })
 
@@ -84,8 +100,7 @@ async function loginUserController(req, res) {
         )
 
         res.cookie("token", token, {
-            httpOnly: true,
-            sameSite: "lax",
+            ...getCookieOptions(req),
             maxAge: 24 * 60 * 60 * 1000
         })
 
@@ -114,7 +129,7 @@ async function logoutUserController(req, res) {
             await tokenBlacklistModel.create({ token })
         }
 
-        res.clearCookie("token")
+        res.clearCookie("token", getCookieOptions(req))
 
         res.status(200).json({ message: "User logged out successfully" })
 
