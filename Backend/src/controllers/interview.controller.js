@@ -1,7 +1,56 @@
+const fs = require("fs")
+const path = require("path")
+const { pathToFileURL } = require("url")
 const pdfParse = require("pdf-parse")
 const { generateInterviewReport, generateResumePdf } = require("../services/ai.service")
 const interviewReportModel = require("../models/interviewReport.model")
 
+function configurePdfParser() {
+    const pdfParseEntry = require.resolve("pdf-parse")
+    const workerPath = path.join(path.dirname(pdfParseEntry), "pdf.worker.mjs")
+    if (fs.existsSync(workerPath)) {
+        pdfParse.PDFParse.setWorker(pathToFileURL(workerPath).href)
+    }
+
+    const loadOptions = {}
+    try {
+        const pdfjsPkgPath = require.resolve("pdfjs-dist/package.json", {
+            paths: [path.dirname(pdfParseEntry), __dirname]
+        })
+        const pdfjsRoot = path.dirname(pdfjsPkgPath)
+        const stdFontsDir = path.join(pdfjsRoot, "standard_fonts")
+        const cmapsDir = path.join(pdfjsRoot, "cmaps")
+
+        if (fs.existsSync(stdFontsDir)) {
+            loadOptions.standardFontDataUrl = pathToFileURL(stdFontsDir + path.sep).href
+        }
+        if (fs.existsSync(cmapsDir)) {
+            loadOptions.cMapUrl = pathToFileURL(cmapsDir + path.sep).href
+            loadOptions.cMapPacked = true
+        }
+    } catch {
+        // Optional font/cmap assets; pdf-parse can still parse standard PDFs without them
+    }
+
+    return loadOptions
+}
+
+const pdfLoadDefaults = configurePdfParser()
+
+async function extractTextFromPdf(buffer) {
+    const parser = new pdfParse.PDFParse({
+        ...pdfLoadDefaults,
+        data: Uint8Array.from(buffer),
+        useSystemFonts: true
+    })
+
+    try {
+        const parsed = await parser.getText()
+        return (parsed?.text || "").trim()
+    } finally {
+        await parser.destroy()
+    }
+}
 
 /**
  * @description Controller to generate interview report based on user self description, resume and job description.
@@ -21,9 +70,26 @@ async function generateInterViewReportController(req, res) {
         // Parse resume text from PDF if uploaded, otherwise use empty string
         let resumeContent = ""
         if (req.file) {
-            const parser = new pdfParse.PDFParse(Uint8Array.from(req.file.buffer))
-            const parsed = await parser.getText()
-            resumeContent = parsed.text
+            const isPdf = req.file.mimetype === "application/pdf" || req.file.originalname?.toLowerCase().endsWith(".pdf")
+            if (!isPdf) {
+                return res.status(400).json({ message: "Only PDF resumes are supported. Please upload a PDF or provide a quick self description." })
+            }
+
+            try {
+                resumeContent = await extractTextFromPdf(req.file.buffer)
+            } catch (pdfErr) {
+                console.error("PDF parse error:", pdfErr)
+                return res.status(400).json({
+                    message: "Failed to read the uploaded PDF. Please upload a valid, unencrypted PDF or provide a quick self description.",
+                    error: pdfErr.message
+                })
+            }
+        }
+
+        if (!resumeContent && !selfDescription?.trim()) {
+            return res.status(400).json({
+                message: "Could not extract text from the uploaded PDF. Please upload a text-based PDF or provide a quick self description."
+            })
         }
 
         const interViewReportByAi = await generateInterviewReport({

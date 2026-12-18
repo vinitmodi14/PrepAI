@@ -32,6 +32,11 @@ const interviewReportSchema = z.object({
     title: z.string().describe("The title of the job for which the interview report is generated"),
 })
 
+function parseAiJsonResponse(text) {
+    const cleaned = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "")
+    return JSON.parse(cleaned)
+}
+
 async function generateInterviewReport({ resume, selfDescription, jobDescription }) {
 
 
@@ -65,7 +70,7 @@ IMPORTANT INSTRUCTIONS:
         throw new Error("No response received from Gemini AI model.")
     }
 
-    return JSON.parse(response.text)
+    return parseAiJsonResponse(response.text)
 
 
 }
@@ -126,7 +131,7 @@ async function generateResumePdf({ resume, selfDescription, jobDescription }) {
         throw new Error("No response received from Gemini AI model.")
     }
 
-    const jsonContent = JSON.parse(response.text)
+    const jsonContent = parseAiJsonResponse(response.text)
 
     const pdfBuffer = await generatePdfFromHtml(jsonContent.html)
 
