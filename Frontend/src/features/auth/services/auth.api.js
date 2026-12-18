@@ -1,8 +1,10 @@
 import axios from "axios"
 
 
+const API_BASE_URL = (import.meta.env.VITE_API_URL || "https://prepai-1-6h1q.onrender.com").replace(/\/+$/, "")
+
 const api = axios.create({
-    baseURL: "https://prepai-1-6h1q.onrender.com",
+    baseURL: API_BASE_URL,
     withCredentials: true
 })
 
