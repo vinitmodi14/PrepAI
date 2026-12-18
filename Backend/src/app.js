@@ -45,6 +45,10 @@ app.options("/{*path}", cors(corsOptions))
 app.use(express.json())
 app.use(cookieParser())
 
+app.get("/", (req, res) => {
+    res.status(200).json({ status: "ok", message: "PrepAI backend is running" })
+})
+
 /* require all the routes here */
 const authRouter = require("./routes/auth.routes")
 const interviewRouter = require("./routes/interview.routes")
