@@ -24,7 +24,7 @@ export const useInterview = () => {
             setReport(response.interviewReport)
             return response.interviewReport
         } catch (error) {
-            console.error("Failed to generate report:", error.response?.data?.message || error.message)
+            console.error("Failed to generate report:", error.response?.data?.message || error.message, error.response?.data?.error || "")
             return null
         } finally {
             setLoading(false)
@@ -38,7 +38,7 @@ export const useInterview = () => {
             setReport(response.interviewReport)
             return response.interviewReport
         } catch (error) {
-            console.error("Failed to fetch report:", error.response?.data?.message || error.message)
+            console.error("Failed to fetch report:", error.response?.data?.message || error.message, error.response?.data?.error || "")
             return null
         } finally {
             setLoading(false)
@@ -52,7 +52,7 @@ export const useInterview = () => {
             setReports(response.interviewReports)
             return response.interviewReports
         } catch (error) {
-            console.error("Failed to fetch reports:", error.response?.data?.message || error.message)
+            console.error("Failed to fetch reports:", error.response?.data?.message || error.message, error.response?.data?.error || "")
             return null
         } finally {
             setLoading(false)
@@ -72,7 +72,7 @@ export const useInterview = () => {
             link.remove()
             window.URL.revokeObjectURL(url)
         } catch (error) {
-            console.error("Failed to generate PDF:", error.response?.data?.message || error.message)
+            console.error("Failed to generate PDF:", error.response?.data?.message || error.message, error.response?.data?.error || "")
         } finally {
             setLoading(false)
         }
