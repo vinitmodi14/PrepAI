@@ -11,6 +11,7 @@ const defaultOrigins = [
     "http://localhost:5174",
     "http://127.0.0.1:5173",
     "http://127.0.0.1:5174",
+    "https://prep-ai-beige-six.vercel.app",
     "https://prep-08pb0ges4-vinit-832d.vercel.app"
 ]
 
@@ -19,7 +20,7 @@ const envOrigins = process.env.FRONTEND_URL
     : []
 
 const allowedOrigins = new Set([...defaultOrigins, ...envOrigins])
-const vercelScopePattern = /^https:\/\/[a-z0-9-]+-vinit-832d\.vercel\.app$/
+const vercelProjectPattern = /^https:\/\/(prep(-ai)?-[a-z0-9-]+|[a-z0-9-]+-vinit-832d)\.vercel\.app$/
 
 const corsOptions = {
     origin: (origin, callback) => {
@@ -28,7 +29,7 @@ const corsOptions = {
         }
 
         const normalizedOrigin = origin.trim().replace(/\/+$/, "")
-        if (allowedOrigins.has(normalizedOrigin) || vercelScopePattern.test(normalizedOrigin)) {
+        if (allowedOrigins.has(normalizedOrigin) || vercelProjectPattern.test(normalizedOrigin)) {
             return callback(null, true)
         }
 
