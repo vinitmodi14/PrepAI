@@ -72,7 +72,17 @@ export const useInterview = () => {
             link.remove()
             window.URL.revokeObjectURL(url)
         } catch (error) {
-            console.error("Failed to generate PDF:", error.response?.data?.message || error.message, error.response?.data?.error || "")
+            let errorDetail = error.response?.data?.message || error.message
+            if (error.response?.data instanceof Blob) {
+                try {
+                    const text = await error.response.data.text()
+                    const parsed = JSON.parse(text)
+                    errorDetail = [parsed.message, parsed.error].filter(Boolean).join(" - ") || errorDetail
+                } catch {
+                    // ignore non-JSON blob error body
+                }
+            }
+            console.error("Failed to generate PDF:", errorDetail, error.response?.data?.error || "")
         } finally {
             setLoading(false)
         }

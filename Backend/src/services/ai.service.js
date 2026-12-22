@@ -1,7 +1,7 @@
 const { GoogleGenAI } = require("@google/genai")
 const { z } = require("zod")
 const { zodToJsonSchema } = require("zod-to-json-schema")
-const puppeteer = require("puppeteer")
+const PDFDocument = require("pdfkit")
 
 const ai = new GoogleGenAI({
     apiKey: process.env.GOOGLE_GENAI_API_KEY
@@ -77,46 +77,243 @@ IMPORTANT INSTRUCTIONS:
 
 
 
-async function generatePdfFromHtml(htmlContent) {
-    const browser = await puppeteer.launch({
-        headless: true,
-        args: ['--no-sandbox', '--disable-setuid-sandbox']
-    })
-    const page = await browser.newPage();
-    await page.setContent(htmlContent, { waitUntil: "networkidle0" })
+const resumePdfSchema = z.object({
+    fullName: z.string().describe("Candidate full name from resume/self-description, or 'Candidate Resume' if unavailable"),
+    headline: z.string().describe("Target professional title aligned with the job description"),
+    contact: z.object({
+        email: z.string().describe("Email address if provided, otherwise empty string"),
+        phone: z.string().describe("Phone number if provided, otherwise empty string"),
+        location: z.string().describe("City/region if provided, otherwise empty string"),
+        linkedin: z.string().describe("LinkedIn URL or handle if provided, otherwise empty string"),
+        github: z.string().describe("GitHub URL or handle if provided, otherwise empty string"),
+        portfolio: z.string().describe("Portfolio/website URL if provided, otherwise empty string")
+    }),
+    summary: z.string().describe("Concise 2-4 sentence tailored professional summary"),
+    skills: z.array(z.object({
+        category: z.string().describe("Skill group name, e.g. Languages, Frameworks, Databases, Tools"),
+        items: z.array(z.string()).describe("List of relevant skills in this category")
+    })).describe("Grouped technical and professional skills"),
+    experience: z.array(z.object({
+        role: z.string().describe("Job title"),
+        company: z.string().describe("Company or organization name"),
+        duration: z.string().describe("Employment dates or duration"),
+        location: z.string().describe("Location or remote, or empty string if unavailable"),
+        bullets: z.array(z.string()).describe("Impact-oriented achievement bullets tailored to the job description")
+    })).describe("Work or internship experience entries; empty array if none"),
+    projects: z.array(z.object({
+        name: z.string().describe("Project name"),
+        techStack: z.string().describe("Comma-separated technologies used, or empty string"),
+        link: z.string().describe("Project URL if provided, otherwise empty string"),
+        bullets: z.array(z.string()).describe("Concise bullet points highlighting implementation and impact")
+    })).describe("Relevant projects; empty array if none"),
+    education: z.array(z.object({
+        degree: z.string().describe("Degree or program name"),
+        institution: z.string().describe("School or university name"),
+        year: z.string().describe("Graduation year or date range, or empty string"),
+        details: z.string().describe("GPA, coursework, or honors if provided, otherwise empty string")
+    })).describe("Education entries; empty array if none"),
+    certifications: z.array(z.string()).describe("Relevant certifications or awards; empty array if none")
+})
 
-    const pdfBuffer = await page.pdf({
-        format: "A4", margin: {
-            top: "20mm",
-            bottom: "20mm",
-            left: "15mm",
-            right: "15mm"
+function buildResumePdfBuffer(resumeData) {
+    return new Promise((resolve, reject) => {
+        const doc = new PDFDocument({
+            size: "A4",
+            margins: { top: 44, bottom: 44, left: 46, right: 46 }
+        })
+
+        const chunks = []
+        doc.on("data", (chunk) => chunks.push(chunk))
+        doc.on("end", () => resolve(Buffer.concat(chunks)))
+        doc.on("error", reject)
+
+        const pageWidth = doc.page.width - doc.page.margins.left - doc.page.margins.right
+        const leftX = doc.page.margins.left
+        const bottomLimit = doc.page.height - doc.page.margins.bottom
+
+        const ensureSpace = (needed = 40) => {
+            if (doc.y + needed > bottomLimit) {
+                doc.addPage()
+            }
         }
+
+        const drawSectionTitle = (title) => {
+            ensureSpace(44)
+            doc.moveDown(0.55)
+            doc.font("Helvetica-Bold").fontSize(11).fillColor("#1e293b").text(title.toUpperCase(), leftX, doc.y, {
+                width: pageWidth
+            })
+            const ruleY = doc.y + 2
+            doc.moveTo(leftX, ruleY).lineTo(leftX + pageWidth, ruleY).lineWidth(0.9).strokeColor("#cbd5e1").stroke()
+            doc.y = ruleY + 6
+        }
+
+        const drawBullets = (bullets) => {
+            for (const bullet of bullets || []) {
+                const text = String(bullet || "").trim()
+                if (!text) continue
+                ensureSpace(22)
+                const startY = doc.y
+                doc.font("Helvetica").fontSize(9.5).fillColor("#1f2937").text("•", leftX + 6, startY, {
+                    width: 10
+                })
+                doc.text(text, leftX + 18, startY, {
+                    width: pageWidth - 18,
+                    lineGap: 1.5
+                })
+                doc.moveDown(0.15)
+            }
+        }
+
+        // Header
+        const name = (resumeData.fullName || "Candidate Resume").trim()
+        doc.font("Helvetica-Bold").fontSize(20).fillColor("#0f172a").text(name, leftX, doc.y, {
+            width: pageWidth,
+            align: "center"
+        })
+
+        if (resumeData.headline?.trim()) {
+            doc.moveDown(0.15)
+            doc.font("Helvetica").fontSize(11).fillColor("#4338ca").text(resumeData.headline.trim(), leftX, doc.y, {
+                width: pageWidth,
+                align: "center"
+            })
+        }
+
+        const contactParts = [
+            resumeData.contact?.email,
+            resumeData.contact?.phone,
+            resumeData.contact?.location,
+            resumeData.contact?.linkedin,
+            resumeData.contact?.github,
+            resumeData.contact?.portfolio
+        ]
+            .map((item) => (item || "").trim())
+            .filter(Boolean)
+
+        if (contactParts.length > 0) {
+            doc.moveDown(0.25)
+            doc.font("Helvetica").fontSize(9).fillColor("#475569").text(contactParts.join("  |  "), leftX, doc.y, {
+                width: pageWidth,
+                align: "center"
+            })
+        }
+
+        // Summary
+        if (resumeData.summary?.trim()) {
+            drawSectionTitle("Professional Summary")
+            doc.font("Helvetica").fontSize(9.5).fillColor("#1f2937").text(resumeData.summary.trim(), leftX, doc.y, {
+                width: pageWidth,
+                lineGap: 2
+            })
+        }
+
+        // Skills
+        const validSkills = (resumeData.skills || []).filter((s) => s?.items?.length)
+        if (validSkills.length > 0) {
+            drawSectionTitle("Technical Skills")
+            for (const group of validSkills) {
+                ensureSpace(18)
+                const categoryLabel = group.category ? `${group.category}: ` : ""
+                doc.font("Helvetica-Bold").fontSize(9.5).fillColor("#0f172a").text(categoryLabel, leftX, doc.y, {
+                    width: pageWidth,
+                    continued: Boolean(categoryLabel)
+                })
+                doc.font("Helvetica").fontSize(9.5).fillColor("#1f2937").text(group.items.join(", "), {
+                    width: pageWidth,
+                    lineGap: 1.5
+                })
+                doc.moveDown(0.15)
+            }
+        }
+
+        // Experience
+        if ((resumeData.experience || []).length > 0) {
+            drawSectionTitle("Experience")
+            for (const exp of resumeData.experience) {
+                ensureSpace(36)
+                const titleLine = [exp.role, exp.company].filter(Boolean).join(" — ")
+                const metaLine = [exp.duration, exp.location].filter(Boolean).join(" | ")
+                doc.font("Helvetica-Bold").fontSize(10).fillColor("#0f172a").text(titleLine, leftX, doc.y, {
+                    width: pageWidth
+                })
+                if (metaLine) {
+                    doc.font("Helvetica-Oblique").fontSize(8.8).fillColor("#64748b").text(metaLine, leftX, doc.y, {
+                        width: pageWidth
+                    })
+                }
+                doc.moveDown(0.15)
+                drawBullets(exp.bullets)
+                doc.moveDown(0.25)
+            }
+        }
+
+        // Projects
+        if ((resumeData.projects || []).length > 0) {
+            drawSectionTitle("Projects")
+            for (const project of resumeData.projects) {
+                ensureSpace(32)
+                const header = [project.name, project.techStack].filter(Boolean).join("  |  ")
+                doc.font("Helvetica-Bold").fontSize(10).fillColor("#0f172a").text(header, leftX, doc.y, {
+                    width: pageWidth
+                })
+                if (project.link?.trim()) {
+                    doc.font("Helvetica").fontSize(8.5).fillColor("#4338ca").text(project.link.trim(), leftX, doc.y, {
+                        width: pageWidth
+                    })
+                }
+                doc.moveDown(0.15)
+                drawBullets(project.bullets)
+                doc.moveDown(0.25)
+            }
+        }
+
+        // Education
+        if ((resumeData.education || []).length > 0) {
+            drawSectionTitle("Education")
+            for (const edu of resumeData.education) {
+                ensureSpace(28)
+                const degreeLine = [edu.degree, edu.institution].filter(Boolean).join(" — ")
+                doc.font("Helvetica-Bold").fontSize(9.8).fillColor("#0f172a").text(degreeLine, leftX, doc.y, {
+                    width: pageWidth
+                })
+                const subLine = [edu.year, edu.details].filter(Boolean).join(" | ")
+                if (subLine) {
+                    doc.font("Helvetica").fontSize(9).fillColor("#475569").text(subLine, leftX, doc.y, {
+                        width: pageWidth
+                    })
+                }
+                doc.moveDown(0.25)
+            }
+        }
+
+        // Certifications
+        const validCerts = (resumeData.certifications || []).map((c) => String(c || "").trim()).filter(Boolean)
+        if (validCerts.length > 0) {
+            drawSectionTitle("Certifications & Achievements")
+            drawBullets(validCerts)
+        }
+
+        doc.end()
     })
-
-    await browser.close()
-
-    return pdfBuffer
 }
 
 async function generateResumePdf({ resume, selfDescription, jobDescription }) {
+    const prompt = `You are an expert career coach and technical resume writer. Create a tailored, ATS-friendly, 1-2 page resume for the candidate based strictly on the provided candidate details and target job description.
 
-    const resumePdfSchema = z.object({
-        html: z.string().describe("The HTML content of the resume which can be converted to PDF using any library like puppeteer")
-    })
+Candidate Resume:
+${resume || "Not provided"}
 
-    const prompt = `Generate resume for a candidate with the following details:
-                        Resume: ${resume}
-                        Self Description: ${selfDescription}
-                        Job Description: ${jobDescription}
+Candidate Self Description:
+${selfDescription || "Not provided"}
 
-                        the response should be a JSON object with a single field "html" which contains the HTML content of the resume which can be converted to PDF using any library like puppeteer.
-                        The resume should be tailored for the given job description and should highlight the candidate's strengths and relevant experience. The HTML content should be well-formatted and structured, making it easy to read and visually appealing.
-                        The content of resume should be not sound like it's generated by AI and should be as close as possible to a real human-written resume.
-                        you can highlight the content using some colors or different font styles but the overall design should be simple and professional.
-                        The content should be ATS friendly, i.e. it should be easily parsable by ATS systems without losing important information.
-                        The resume should not be so lengthy, it should ideally be 1-2 pages long when converted to PDF. Focus on quality rather than quantity and make sure to include all the relevant information that can increase the candidate's chances of getting an interview call for the given job description.
-                    `
+Target Job Description:
+${jobDescription}
+
+INSTRUCTIONS:
+1. Extract factual details (name, contact info, experience, projects, education, skills, certifications) from the candidate's resume and self description. Do NOT invent fake companies, degrees, dates, or contact info; leave missing contact fields as empty strings and missing sections as empty arrays.
+2. Tailor the summary, skill ordering, and bullet points to emphasize alignment with the target job description using natural, human-written language.
+3. Keep the resume concise and impactful so it fits cleanly within 1-2 pages.`
 
     const response = await ai.models.generateContent({
         model: "gemini-2.5-flash",
@@ -131,12 +328,8 @@ async function generateResumePdf({ resume, selfDescription, jobDescription }) {
         throw new Error("No response received from Gemini AI model.")
     }
 
-    const jsonContent = parseAiJsonResponse(response.text)
-
-    const pdfBuffer = await generatePdfFromHtml(jsonContent.html)
-
-    return pdfBuffer
-
+    const resumeData = parseAiJsonResponse(response.text)
+    return buildResumePdfBuffer(resumeData)
 }
 
-module.exports = { generateInterviewReport, generateResumePdf }
+module.exports = { generateInterviewReport, generateResumePdf, buildResumePdfBuffer }
